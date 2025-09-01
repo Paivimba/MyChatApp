@@ -31,8 +31,10 @@ import com.example.easychat.model.ChatroomModel;
 import com.example.easychat.model.UserModel;
 import com.example.easychat.utils.AndroidUtil;
 import com.example.easychat.utils.FirebaseUtil;
+import com.example.easychat.utils.HttpClients;
 import com.firebase.ui.firestore.FirestoreRecyclerOptions;
 import com.github.dhaval2404.imagepicker.ImagePicker;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.ListenerRegistration;
@@ -43,8 +45,10 @@ import com.google.firebase.storage.StorageReference;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import kotlin.Unit;
@@ -89,6 +93,9 @@ public class ChatActivity extends AppCompatActivity implements ChatRecyclerAdapt
 
     private long targetMessageTimestamp = -1;
     private ListenerRegistration messageReadListener;
+
+    private final java.util.concurrent.ExecutorService fcmExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -447,20 +454,52 @@ public class ChatActivity extends AppCompatActivity implements ChatRecyclerAdapt
     }
 
     void callApi(JSONObject jsonObject) {
-        MediaType JSON = MediaType.get("application/json; charset=utf-8");
-        OkHttpClient client = new OkHttpClient();
-        String url = "https://fcm.googleapis.com/fcm/send";
-        RequestBody body = RequestBody.create(jsonObject.toString(), JSON);
-        Request request = new Request.Builder()
-                .url(url)
-                .post(body)
-                .header("Authorization", "Bearer AAAA_X_E9V0:APA91bFNZt_M3k7zQ8Ue-9kY0f8o-4v5d6c7b8a9g0h1i2j3k4l5m6n7o8p9q0r1s2t3u4v5w6x7y8z9A0B1C2D3E4F5G6H7I8J9K0L") // Substitua pela sua chave de servidor do FCM
-                .build();
-        client.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
-            @Override
-            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {}
+        fcmExecutor.execute(() -> {
+            MediaType JSON = MediaType.get("application/json; charset=utf-8");
+            String projectId = "easy-chat-ae103";
+            String url = "https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send";
+
+            try (InputStream serviceAccountStream = getResources().openRawResource(R.raw.easy_chat_key)) {
+                GoogleCredentials credentials = GoogleCredentials.fromStream(serviceAccountStream)
+                        .createScoped(Collections.singletonList("https://www.googleapis.com/auth/firebase.messaging"));
+                credentials.refreshIfExpired();
+                String accessToken = credentials.getAccessToken().getTokenValue();
+
+                JSONObject message = new JSONObject();
+                message.put("token", jsonObject.getString("to"));
+                message.put("notification", jsonObject.getJSONObject("notification"));
+                if (jsonObject.has("data")) {
+                    message.put("data", jsonObject.getJSONObject("data"));
+                }
+                JSONObject finalPayload = new JSONObject();
+                finalPayload.put("message", message);
+
+                RequestBody body = RequestBody.create(finalPayload.toString(), JSON);
+                Request request = new Request.Builder()
+                        .url(url)
+                        .post(body)
+                        .header("Authorization", "Bearer " + accessToken)
+                        .header("Content-Type", "application/json; charset=UTF-8")
+                        .build();
+
+                HttpClients.FCM.newCall(request).enqueue(new Callback() {
+                    @Override public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                        Log.e("ChatActivity", "FCM API call failed", e);
+                    }
+                    @Override public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                        String body = response.body() != null ? response.body().string() : "";
+                        if (!response.isSuccessful()) {
+                            Log.e("ChatActivity", "FCM API call not successful: " + response.code() + " " + body);
+                        } else {
+                            Log.d("ChatActivity", "FCM API call successful: " + body);
+                        }
+                        response.close();
+                    }
+                });
+
+            } catch (Exception e) {
+                Log.e("ChatActivity", "Error preparing FCM API call", e);
+            }
         });
     }
 }

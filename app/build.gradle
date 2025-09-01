@@ -7,6 +7,10 @@ android {
     namespace 'com.example.easychat'
     compileSdk 34
 
+    packagingOptions {
+        exclude 'META-INF/DEPENDENCIES'
+    }
+
     defaultConfig {
         applicationId "com.example.easychat"
         minSdk 26
@@ -44,6 +48,7 @@ dependencies {
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-messaging'
     implementation 'com.firebaseui:firebase-ui-firestore:8.0.2'
+    implementation 'com.google.auth:google-auth-library-oauth2-http:1.19.0'
 
     // Outras bibliotecas
     implementation 'com.hbb20:ccp:2.5.0'
